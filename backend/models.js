@@ -1,0 +1,10 @@
+const {Schema,model}=require('mongoose');
+const id=ref=>({type:Schema.Types.ObjectId,ref,required:true});
+const text=max=>({type:String,trim:true,maxlength:max,default:''});
+const make=(n,f)=>model(n,new Schema(f,{timestamps:true}));
+exports.User=make('User',{name:{...text(80),required:true},email:{type:String,required:true,unique:true,lowercase:true,trim:true,match:/^\S+@\S+\.\S+$/},password:{type:String,required:true,select:false}});
+exports.Project=make('Project',{name:{...text(100),required:true},description:text(1000),archived:{type:Boolean,default:false},deadline:Date,color:{type:String,match:/^#[0-9a-f]{6}$/i,default:'#155e75'},members:[{_id:false,user:{...id('User'),index:true},role:{type:String,enum:['owner','admin','member']}}]});
+exports.Task=make('Task',{title:{...text(150),required:true},description:text(3000),project:{...id('Project'),index:true},assignee:{type:Schema.Types.ObjectId,ref:'User',default:null},status:{type:String,enum:['todo','progress','review','done'],default:'todo'},priority:{type:String,enum:['low','medium','high','urgent'],default:'medium'},dueDate:Date});
+exports.Comment=make('Comment',{task:{...id('Task'),index:true},author:id('User'),body:{...text(2000),required:true}});
+exports.Activity=make('Activity',{project:{...id('Project'),index:true},task:{type:Schema.Types.ObjectId,ref:'Task'},actor:id('User'),text:text(300)});
+exports.Notification=make('Notification',{user:{...id('User'),index:true},project:id('Project'),text:text(300),read:{type:Boolean,default:false}});

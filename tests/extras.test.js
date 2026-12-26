@@ -1,0 +1,27 @@
+const {test}=require('node:test'),assert=require('node:assert'),mongoose=require('mongoose');
+process.env.JWT_SECRET='test-only-secret-not-for-production';
+const uri=process.env.TEST_MONGODB_URI;
+test('dashboard, notifications, archive, profile, sockets',{skip:!uri},async t=>{
+  await mongoose.connect(uri+'x');await mongoose.connection.dropDatabase();
+  const s=require('../backend/app').listen(0),io=require('../backend/sockets')(s);
+  await new Promise(r=>s.once('listening',r));const url='http://localhost:'+s.address().port;
+  let sock;t.after(async()=>{sock?.close();io.close();await mongoose.disconnect()});
+  const call=async(token,method,path,body)=>{const r=await fetch(url+'/api'+path,{method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:body&&JSON.stringify(body)});const d=await r.json();assert.ok(r.ok,path+' '+d.error);return d};
+  const join=n=>call('','POST','/auth/register',{name:n,email:n+'@x.com',password:'password123'});
+  const a=await join('a'),b=await join('b');
+  sock=require('socket.io-client')(url,{auth:{token:b.token},transports:['websocket']});
+  await new Promise((r,j)=>{sock.on('connect',r);sock.on('connect_error',j)});
+  const p=await call(a.token,'POST','/projects',{name:'P'});
+  const event=new Promise(r=>sock.once('changed',r));
+  await call(a.token,'POST','/projects/'+p._id+'/members',{email:'b@x.com'});
+  assert.equal((await event).project,p._id);
+  const k=await call(a.token,'POST','/tasks',{project:p._id,title:'T',dueDate:'2020-01-01'});
+  await call(a.token,'PATCH','/tasks/'+k._id+'/assign',{assignee:b.user.id});
+  await call(a.token,'PATCH','/tasks/'+k._id+'/status',{status:'progress'});
+  const n=await call(b.token,'GET','/notifications');assert.equal(n.length,3);
+  assert.equal((await call(b.token,'PATCH','/notifications/'+n[0]._id+'/read')).read,true);
+  const d=await call(b.token,'GET','/dashboard/stats');assert.equal(d.counts.Overdue,1);assert.equal(d.mine.length,1);
+  assert.equal((await call(a.token,'PUT','/projects/'+p._id,{archived:true})).archived,true);
+  assert.equal((await call(a.token,'GET','/projects/'+p._id+'/activity?task='+k._id)).length,3);
+  assert.equal((await call(a.token,'PUT','/auth/me',{name:'New'})).name,'New');
+});
